@@ -1,0 +1,65 @@
+name: doris-postgres-cdc
+
+services:
+  postgres:
+    image: postgres:16.10-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_lab}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - lab
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, postgres]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  doris-fe:
+    image: apache/doris:all-in-one-4.1.5
+    environment:
+      DORIS_ROLE: fe
+    ports:
+      - "127.0.0.1:${DORIS_SQL_PORT:-19030}:9030"
+      - "127.0.0.1:${DORIS_HTTP_PORT:-18030}:8030"
+    volumes:
+      - doris-fe-meta:/opt/apache-doris/fe/doris-meta
+      - doris-jdbc-drivers:/opt/apache-doris/fe/jdbc_drivers
+    networks:
+      lab:
+        ipv4_address: ${LAB_SUBNET_PREFIX:-172.31.240}.10
+    stop_grace_period: 30s
+
+  doris-be:
+    image: apache/doris:all-in-one-4.1.5
+    # Start only the backend process. Register it in Doris SQL during the lab.
+    entrypoint: [/usr/bin/tini, -g, --, /opt/apache-doris/be/bin/start_be.sh, --console]
+    volumes:
+      - doris-be-storage:/opt/apache-doris/be/storage
+      - doris-cdc-client:/opt/apache-doris/be/lib/cdc_client
+      - doris-jdbc-drivers:/opt/apache-doris/be/jdbc_drivers
+    networks:
+      lab:
+        ipv4_address: ${LAB_SUBNET_PREFIX:-172.31.240}.11
+    healthcheck:
+      test: [CMD, curl, -fsS, --max-time, "3", http://127.0.0.1:8040/api/health]
+      interval: 5s
+      timeout: 4s
+      start_period: 15s
+      retries: 30
+    stop_grace_period: 30s
+
+networks:
+  lab:
+    ipam:
+      config:
+        - subnet: ${LAB_SUBNET_PREFIX:-172.31.240}.0/24
+
+volumes:
+  postgres-data:
+  doris-fe-meta:
+  doris-be-storage:
+  doris-cdc-client:
+  doris-jdbc-drivers:
