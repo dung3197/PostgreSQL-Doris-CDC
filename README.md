@@ -223,7 +223,59 @@ Chạy lại các truy vấn Doris ở đầu bước 6 sau khi job xử lý gia
 | `student1` | `(1, An, 80)`, `(2, Binh, 86)` | `(1, An, 95)`, `(3, Chi, 92)` |
 | `student2` | `(10, Dung, 78)`, `(11, Hanh, 91)` | `(10, Dung, 88)`, `(12, Linh, 93)` |
 
-## 7. Chẩn đoán và dừng lab
+## 7. Kiểm tra thay đổi schema ở nguồn PostgreSQL
+
+Thực hiện sau khi hoàn tất bước 6 và `test_postgres_job` đang đọc WAL. Job tự tạo bảng ở bước 5 đã bật đồng bộ `ADD COLUMN` và `DROP COLUMN`. Doris nhận schema mới từ sự kiện `Relation` khi xử lý DML tiếp theo trên chính bảng đó. Chạy từng lượt dưới đây và đợi Doris áp dụng thay đổi trước khi chuyển sang lượt kế tiếp. [Đồng bộ thay đổi schema PostgreSQL trong Doris 4.1](https://doris.apache.org/docs/4.x/data-operate/import/import-way/streaming-job/schema-change-postgresql/)
+
+### Thêm cột và ghi dữ liệu mới
+
+Trong `psql`, dùng user `postgres` để thêm cột `cohort` vào `cdc_test.student1`, sau đó chèn một dòng có giá trị cho cột mới.
+
+```sql
+ALTER TABLE cdc_test.student1
+    ADD COLUMN cohort varchar(16) NOT NULL DEFAULT 'unassigned';
+
+INSERT INTO cdc_test.student1 (id, name, score, cohort)
+VALUES (4, 'Mai', 89, 'K2026');
+
+SELECT id, cohort FROM cdc_test.student1 ORDER BY id;
+```
+
+Trong client MySQL của Doris, chạy `DESC` đến khi thấy `cohort`, rồi kiểm tra cả dòng cũ và dòng mới.
+
+```sql
+DESC target_test_db.student1;
+SELECT id, cohort FROM target_test_db.student1 ORDER BY id;
+```
+
+| `id` | `cohort` trên PostgreSQL | `cohort` trên Doris |
+| --- | --- | --- |
+| 1 | `unassigned` | `NULL` |
+| 3 | `unassigned` | `NULL` |
+| 4 | `K2026` | `K2026` |
+
+Doris thêm `cohort` dưới dạng cột nullable. `DEFAULT` và `NOT NULL` của nguồn không được sao chép. Các dòng đã có ở Doris trước khi thêm cột giữ `NULL` cho đến khi có thay đổi dữ liệu tương ứng. [Hành vi `ADD COLUMN`](https://doris.apache.org/docs/4.x/data-operate/import/import-way/streaming-job/schema-change-postgresql/#supported-schema-changes)
+
+### Xóa cột và kiểm tra CDC tiếp tục đọc WAL
+
+Sau khi Doris đã nhận đủ cột và dữ liệu ở lượt trên, dùng `psql` xóa cột `cohort` vừa tạo và cập nhật điểm của dòng mẫu.
+
+```sql
+ALTER TABLE cdc_test.student1 DROP COLUMN cohort;
+UPDATE cdc_test.student1 SET score = 90 WHERE id = 4;
+```
+
+Trong Doris, chờ `DESC` hiển thị lại ba cột `id`, `name`, `score`, rồi kiểm tra điểm mới và trạng thái job.
+
+```sql
+DESC target_test_db.student1;
+SELECT id, name, score FROM target_test_db.student1 WHERE id = 4;
+SELECT * FROM jobs("type" = "insert") WHERE Name = 'test_postgres_job'\G
+```
+
+Dòng `id = 4` có kết quả `(4, Mai, 90)` và job tiếp tục xử lý WAL. Các thao tác đổi tên, đổi kiểu cột hoặc thay đổi ràng buộc trên cột hiện có cần được xử lý thủ công ở Doris. [Phạm vi đồng bộ thay đổi schema](https://doris.apache.org/docs/4.x/data-operate/import/import-way/streaming-job/schema-change-postgresql/#considerations)
+
+## 8. Chẩn đoán và dừng lab
 
 | Hiện tượng | Thao tác kiểm tra |
 | --- | --- |
@@ -247,4 +299,4 @@ RESUME JOB WHERE jobName = 'test_postgres_job';
 DROP JOB WHERE jobName = 'test_postgres_job';
 ```
 
-`docker compose down` dừng và gỡ container, đồng thời giữ các volume. Để làm lại từ đầu, `docker compose down -v` xóa toàn bộ dữ liệu, metadata và JAR của lab. Các bước 1–6 có thể thực hiện lại trên volume mới.
+`docker compose down` dừng và gỡ container, đồng thời giữ các volume. Để làm lại từ đầu, `docker compose down -v` xóa toàn bộ dữ liệu, metadata và JAR của lab. Các bước 1–7 có thể thực hiện lại trên volume mới.

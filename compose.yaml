@@ -12,7 +12,7 @@ services:
     networks:
       - lab
     healthcheck:
-      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, postgres]
+      test: [CMD, pg_isready, -h, 0.0.0.0, -U, postgres, -d, postgres]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -22,8 +22,8 @@ services:
     environment:
       DORIS_ROLE: fe
     ports:
-      - "127.0.0.1:${DORIS_SQL_PORT:-19030}:9030"
-      - "127.0.0.1:${DORIS_HTTP_PORT:-18030}:8030"
+      - "0.0.0.0:${DORIS_SQL_PORT:-19030}:9030"
+      - "0.0.0.0:${DORIS_HTTP_PORT:-18030}:8030"
     volumes:
       - doris-fe-meta:/opt/apache-doris/fe/doris-meta
       - doris-jdbc-drivers:/opt/apache-doris/fe/jdbc_drivers
@@ -44,7 +44,7 @@ services:
       lab:
         ipv4_address: ${LAB_SUBNET_PREFIX:-172.31.240}.11
     healthcheck:
-      test: [CMD, curl, -fsS, --max-time, "3", http://127.0.0.1:8040/api/health]
+      test: [CMD, curl, -fsS, --max-time, "3", http://0.0.0.0:8040/api/health]
       interval: 5s
       timeout: 4s
       start_period: 15s
